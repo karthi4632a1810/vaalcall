@@ -1,0 +1,16 @@
+# LiveKit server config — VAAL CALL local/LAN Docker
+# Keys come from LIVEKIT_KEYS env ("key: secret").
+port: 7880
+rtc:
+  node_ip: 192.168.11.209
+  tcp_port: 7199
+  port_range_start: 52000
+  port_range_end: 52050
+  use_external_ip: false
+logging:
+  level: info
+room:
+  empty_timeout: 300
+  departure_timeout: 20
+turn:
+  enabled: false

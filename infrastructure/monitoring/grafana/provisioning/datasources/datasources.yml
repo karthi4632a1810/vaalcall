@@ -1,0 +1,20 @@
+# Grafana provisioning (datasources only — build dashboards from these metrics).
+# Suggested dashboards:
+#  - VAAL overview: vaal_online_users, vaal_active_calls, ws connections (backend /metrics),
+#    call acceptance/failure rate, avg. setup time.
+#  - Media: LiveKit node metrics (participants, packets lost, jitter, RTT, TURN relay %),
+#    CPU/memory/network per node.
+#  - Infra: Postgres connections + slow queries, Redis memory/hit rate, container CPU/mem (cAdvisor).
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true
+  - name: Loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: true

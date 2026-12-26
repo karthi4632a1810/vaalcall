@@ -1,0 +1,23 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+!env.example.txt
+
+# Local TLS keys / certificates & rendered TURN credentials
+*.pem
+*.key
+*.crt
+infrastructure/local/certs/
+infrastructure/local/turnserver.conf
+
+# Dependencies & builds
+node_modules/
+dist/
+build/
+
+# Logs, backups, local artifacts
+*.log
+backups/
+.DS_Store
+Thumbs.db

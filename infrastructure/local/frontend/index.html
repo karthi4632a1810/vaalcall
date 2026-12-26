@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VAAL CALL — Local Stack Status</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f7f9;
+        --card: #ffffff;
+        --text: #111827;
+        --muted: #4b5563;
+        --border: #e5e7eb;
+        --ok: #059669;
+        --ok-bg: #ecfdf5;
+        --err: #dc2626;
+        --err-bg: #fef2f2;
+        --accent: #2563eb;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f172a;
+          --card: #1e293b;
+          --text: #f1f5f9;
+          --muted: #94a3b8;
+          --border: #334155;
+          --ok: #34d399;
+          --ok-bg: #064e3b;
+          --err: #f87171;
+          --err-bg: #7f1d1d;
+          --accent: #60a5fa;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+        padding: 2rem 1rem;
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1.75rem;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1rem;
+      }
+      h1 { margin: 0; font-size: 1.4rem; }
+      p { margin: 0.4rem 0 1.25rem; color: var(--muted); }
+      .badge {
+        display: inline-block;
+        padding: 0.25rem 0.7rem;
+        border-radius: 999px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        background: var(--border);
+        color: var(--text);
+      }
+      .badge.ok { background: var(--ok-bg); color: var(--ok); }
+      .badge.err { background: var(--err-bg); color: var(--err); }
+      .table-wrap { overflow-x: auto; }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92rem;
+      }
+      th, td {
+        text-align: left;
+        padding: 0.55rem 0.65rem;
+        border-bottom: 1px solid var(--border);
+      }
+      th { color: var(--muted); font-weight: 600; }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.86rem;
+      }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      footer {
+        margin-top: 1.25rem;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>VAAL CALL — Placeholder Frontend</h1>
+        <span id="health-badge" class="badge" aria-live="polite">Checking API…</span>
+      </header>
+      <p>
+        This placeholder page is served because <code>frontend/</code> only contains
+        <code>Dockerfile</code> and <code>nginx-spa.conf</code> (no app source code yet).
+        The rest of the Docker stack is running on the <code>1099</code> port series.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Service</th>
+              <th>Host Port</th>
+              <th>URL / Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Nginx (gateway)</td><td><code>1099</code></td><td><a href="http://localhost:1099/">http://localhost:1099/</a></td></tr>
+            <tr><td>Backend API (Fastify)</td><td><code>2099</code></td><td><a href="http://localhost:2099/health">http://localhost:2099/health</a></td></tr>
+            <tr><td>Frontend (placeholder)</td><td><code>3099</code></td><td><a href="http://localhost:3099/">http://localhost:3099/</a></td></tr>
+            <tr><td>PostgreSQL</td><td><code>4099</code></td><td><code>localhost:4099</code> (internal 5432)</td></tr>
+            <tr><td>Redis</td><td><code>5099</code></td><td><code>localhost:5099</code> (internal 6379)</td></tr>
+            <tr><td>Grafana</td><td><code>6099</code></td><td><a href="http://localhost:6099/">http://localhost:6099/</a></td></tr>
+            <tr><td>LiveKit</td><td><code>7099 / 7199</code></td><td><code>ws://localhost:7099</code>, RTC TCP 7199, UDP 52000–52050</td></tr>
+            <tr><td>Prometheus</td><td><code>8099</code></td><td><a href="http://localhost:8099/">http://localhost:8099/</a></td></tr>
+            <tr><td>Loki</td><td><code>9099</code></td><td><a href="http://localhost:9099/ready">http://localhost:9099/ready</a></td></tr>
+            <tr><td>Coturn (STUN/TURN)</td><td><code>3499</code></td><td>TCP/UDP 3499, UDP relay 49200–49250</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <footer id="health-detail">Waiting for backend response…</footer>
+    </main>
+
+    <script>
+      (async () => {
+        const badge = document.getElementById("health-badge");
+        const detail = document.getElementById("health-detail");
+        const url = location.port === "3099" ? "http://localhost:2099/health" : "/health";
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          const body = await res.json();
+          if (res.ok && body.ok) {
+            badge.textContent = "Backend Healthy";
+            badge.className = "badge ok";
+            detail.textContent = "API check via " + url + " succeeded at " + new Date(body.ts).toISOString();
+            return;
+          }
+          throw new Error("HTTP " + res.status);
+        } catch (err) {
+          badge.textContent = "Backend Unreachable";
+          badge.className = "badge err";
+          detail.textContent = "Check via " + url + " failed: " + String(err);
+        }
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,232 @@
+// VAAL CALL — Prisma schema (PostgreSQL). Spec §11.
+// UUID primary keys, FK constraints, TIMESTAMPTZ, JSONB metadata. Media files are never stored here.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  USER
+}
+
+enum PresencePref {
+  ONLINE
+  AWAY
+  BUSY
+  DND
+}
+
+enum CallType {
+  VOICE
+  VIDEO
+}
+
+enum CallState {
+  INITIATED
+  RINGING
+  ACCEPTED
+  ACTIVE
+  REJECTED
+  MISSED
+  CANCELLED
+  ENDED
+  FAILED
+}
+
+model User {
+  id           String       @id @default(uuid()) @db.Uuid
+  username     String       @unique @db.VarChar(24)   // login ID local-part, unique
+  loginId      String       @unique @db.VarChar(32)   // username@vaal (derived, stored for indexed lookup)
+  displayName  String       @db.VarChar(80)
+  email        String?      @unique @db.VarChar(254)  // optional, for password reset in production
+  passwordHash String       @db.VarChar(255)          // Argon2id, never plaintext
+  role         Role         @default(USER)
+  suspended    Boolean      @default(false)
+  presencePref PresencePref @default(ONLINE)
+  avatarUrl    String?
+  createdAt    DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(6)
+  lastLoginAt  DateTime?    @db.Timestamptz(6)
+
+  sessions     UserSession[]
+  devices      Device[]
+  contacts     Contact[]        @relation("ContactOwner")
+  contactOf    Contact[]        @relation("ContactTarget")
+  blocks       BlockedUser[]    @relation("BlockOwner")
+  blockedBy    BlockedUser[]    @relation("BlockTarget")
+  pushSubs     PushSubscription[]
+  callsMade    Call[]           @relation("CallCaller")
+  participations CallParticipant[]
+  roomsHosted  Room[]           @relation("RoomHost")
+  roomMembers  RoomMember[]
+  auditActor   AuditLog[]       @relation("AuditActor")
+  auditTarget  AuditLog[]       @relation("AuditTarget")
+
+  @@index([displayName])
+}
+
+model UserSession {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @db.Uuid
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash  String   @unique @db.VarChar(255) // SHA-256 of refresh token; rotation revokes old row
+  deviceLabel       String?  @db.VarChar(120)
+  userAgent         String?  @db.VarChar(512)
+  ipHash            String?  @db.VarChar(128)          // hashed, for audit without storing raw IPs long-term
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  lastSeenAt        DateTime @updatedAt @db.Timestamptz(6)
+  expiresAt         DateTime @db.Timestamptz(6)
+  revokedAt         DateTime? @db.Timestamptz(6)
+
+  @@index([userId, revokedAt])
+}
+
+model Device {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceKey   String   @db.VarChar(128)               // client-generated stable key per browser/profile
+  label       String?  @db.VarChar(120)
+  lastSeenAt  DateTime @default(now()) @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([userId, deviceKey])
+}
+
+model Contact {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @db.Uuid
+  owner     User     @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  contactId String   @db.Uuid
+  contact   User     @relation("ContactTarget", fields: [contactId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([ownerId, contactId])
+  @@index([contactId])
+}
+
+model BlockedUser {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @db.Uuid
+  owner     User     @relation("BlockOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  blockedId String   @db.Uuid
+  blocked   User     @relation("BlockTarget", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([ownerId, blockedId])
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique @db.VarChar(1024)
+  p256dh    String   @db.VarChar(255)
+  auth      String   @db.VarChar(255)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  lastError String?  @db.VarChar(512)                  // set when endpoint returns 404/410 -> prune
+
+  @@index([userId])
+}
+
+model Room {
+  id        String       @id @default(uuid()) @db.Uuid
+  name      String       @db.VarChar(120)
+  hostId    String   @db.Uuid
+  host      User         @relation("RoomHost", fields: [hostId], references: [id], onDelete: Cascade)
+  livekitRoom String     @unique @db.VarChar(255)      // LiveKit room name (UUID-ish, not guessable)
+  createdAt DateTime     @default(now()) @db.Timestamptz(6)
+  members   RoomMember[]
+  calls     Call[]
+
+  @@index([hostId])
+}
+
+model RoomMember {
+  roomId String @db.Uuid
+  room   Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   String @default("MEMBER") @db.VarChar(16) // HOST | MEMBER
+  joinedAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([roomId, userId])
+}
+
+model Call {
+  id          String    @id @default(uuid()) @db.Uuid
+  type        CallType
+  state       CallState @default(INITIATED)
+  callerId    String    @db.Uuid
+  caller      User      @relation("CallCaller", fields: [callerId], references: [id], onDelete: Cascade)
+  roomId      String?   @db.Uuid
+  room        Room?     @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  livekitRoom String    @db.VarChar(255)
+  maxParticipants Int   @default(8)
+  idempotencyKey String? @unique @db.VarChar(128)      // client key per attempt; dedupes retries
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  ringingExpiresAt DateTime? @db.Timestamptz(6)
+  acceptedAt  DateTime? @db.Timestamptz(6)
+  endedAt     DateTime? @db.Timestamptz(6)
+  endReason   String?   @db.VarChar(64)
+  metadata    Json?     @db.JsonB
+  participants CallParticipant[]
+  events      CallEvent[]
+
+  @@index([callerId, createdAt(sort: Desc)])
+  @@index([state, ringingExpiresAt])
+}
+
+model CallParticipant {
+  callId   String @db.Uuid
+  call     Call   @relation(fields: [callId], references: [id], onDelete: Cascade)
+  userId   String @db.Uuid
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime? @db.Timestamptz(6)
+  leftAt   DateTime? @db.Timestamptz(6)
+  invitedAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([callId, userId])
+  @@index([userId])
+}
+
+model CallEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  callId    String   @db.Uuid
+  call      Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+  actorId   String?  @db.Uuid
+  type      String   @db.VarChar(48)   // INITIATED RINGING ACCEPTED REJECTED MISSED CANCELLED ENDED FAILED JOINED LEFT
+  detail    Json?    @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([callId, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String?  @db.Uuid
+  actor     User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  targetId  String?  @db.Uuid
+  target    User?    @relation("AuditTarget", fields: [targetId], references: [id], onDelete: SetNull)
+  action    String   @db.VarChar(64)
+  detail    Json?    @db.JsonB
+  ipHash    String?  @db.VarChar(128)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([actorId, createdAt(sort: Desc)])
+}
+
+// Single-row-ish key/value settings (ring timeout, max duration, rate limits) edited by admins.
+model SystemSetting {
+  key       String   @id @db.VarChar(64)
+  value     Json     @db.JsonB
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}
